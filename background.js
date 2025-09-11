@@ -7,6 +7,10 @@ const openedByTab = new Map(); // key: targetTabId, val: sourceTabId
 const openerMap = new Map();  // key: tabId, val: openerTabId
 const navMeta = new Map();    // key: tabId, val: { initiator, hasReferrer }
 
+// 起動時グループ化抑制のための変数
+let extensionStartTime = Date.now();
+const STARTUP_SUPPRESSION_DURATION = 5000; // 5秒間はグループ化を抑制
+
 // 設定を取得する関数
 async function getGroupName() {
   const result = await chrome.storage.sync.get(['groupName']);
@@ -17,6 +21,16 @@ async function getGroupName() {
 async function shouldActivateWindow() {
   const result = await chrome.storage.sync.get(['activateWindow']);
   return result.activateWindow !== undefined ? result.activateWindow : DEFAULT_ACTIVATE_WINDOW;
+}
+
+// 起動時の抑制期間中かどうかを判定する関数
+function isInStartupSuppressionPeriod() {
+  const elapsed = Date.now() - extensionStartTime;
+  const isInPeriod = elapsed < STARTUP_SUPPRESSION_DURATION;
+  if (isInPeriod) {
+    console.log(`[StartupSuppression] Grouping suppressed - elapsed: ${elapsed}ms / ${STARTUP_SUPPRESSION_DURATION}ms`);
+  }
+  return isInPeriod;
 }
 
 // タブグループを取得する関数
@@ -87,6 +101,12 @@ async function moveTabToGroup(tabId, shouldActivate = false) {
 
 // 新しいタブが作成された時の処理
 chrome.tabs.onCreated.addListener(async (tab) => {
+  // 起動時抑制期間中はグループ化をスキップ
+  if (isInStartupSuppressionPeriod()) {
+    console.log(`Tab ${tab.id} creation suppressed during startup period`);
+    return;
+  }
+  
   // タブのopenerTabId処理はopenerMap内で行うため、ここでは必要に応じて他の処理を行う
   
   // 外部アプリから開かれたタブかどうかを判定（改良版）
@@ -103,6 +123,11 @@ chrome.tabs.onCreated.addListener(async (tab) => {
 
 // URL変更時の処理（リダイレクト対応）
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  // 起動時抑制期間中はグループ化をスキップ
+  if (isInStartupSuppressionPeriod()) {
+    return;
+  }
+  
   // URLが変更され、外部から開かれたタブの場合
   if (changeInfo.url && 
       changeInfo.url.startsWith('http') &&
@@ -170,8 +195,16 @@ async function isLikelyFromExternalApp(tabId) {
 }
 
 // 拡張機能がインストールされた時の処理
-chrome.runtime.onInstalled.addListener(() => {
-  console.log('External Link Catcher installed');
+chrome.runtime.onInstalled.addListener((details) => {
+  console.log('External Link Catcher installed/updated:', details.reason);
+  // インストール・更新時に起動時刻をリセット
+  extensionStartTime = Date.now();
+});
+
+// 拡張機能の起動時の処理（Service Workerの再起動を検知）
+chrome.runtime.onStartup.addListener(() => {
+  console.log('Chrome started - resetting extension start time');
+  extensionStartTime = Date.now();
 });
 
 // onCommitted イベントの追加（オプション）
