@@ -61,7 +61,7 @@ async function moveTabToNewGroup(tabId, groupName) {
 }
 
 // タブをグループに移動する共通処理
-async function moveTabToGroup(tabId, shouldActivate = false) {
+async function moveTabToGroup(tabId) {
   try {
     const groupName = await getGroupName();
     let groupId = await getExistingTabGroup(groupName);
@@ -87,10 +87,8 @@ async function moveTabToGroup(tabId, shouldActivate = false) {
       }
     }
     
-    // 必要に応じてタブをアクティブにする
-    if (shouldActivate) {
-      await chrome.tabs.update(tabId, { active: true });
-    }
+    // タブを常にアクティブにする（todayタブグループに移動した際）
+    await chrome.tabs.update(tabId, { active: true });
     
     const windowStatus = activateWindow ? " and window activated" : "";
     console.log(`Tab moved to group "${groupName}"${windowStatus}`);
@@ -114,7 +112,7 @@ chrome.tabs.onCreated.addListener(async (tab) => {
     const isExternal = await isLikelyFromExternalApp(tab.id);
     if (isExternal) {
       console.log(`Tab ${tab.id} detected as external app source - grouping`);
-      await moveTabToGroup(tab.id, true);
+      await moveTabToGroup(tab.id);
     } else {
       console.log(`Tab ${tab.id} detected as internal browser source - ignoring`);
     }
@@ -137,7 +135,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     const isExternal = await isLikelyFromExternalApp(tabId);
     if (isExternal) {
       console.log(`URL updated tab ${tabId} detected as external app source - grouping`);
-      await moveTabToGroup(tabId, false);
+      await moveTabToGroup(tabId);
     }
   }
 });
